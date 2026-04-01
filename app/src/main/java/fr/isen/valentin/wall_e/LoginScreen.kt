@@ -25,7 +25,8 @@ import androidx.compose.foundation.verticalScroll
 @Composable
 fun LoginScreen(
     viewModel: LoginViewModel = viewModel(),
-    onNavigateToHome: () -> Unit
+    onNavigateToHome: () -> Unit,
+    onNavigateToAdmin: (String) -> Unit
 ) {
     val email by viewModel.email.collectAsState()
     val password by viewModel.password.collectAsState()
@@ -220,9 +221,12 @@ fun LoginScreen(
         Button(
             onClick = {
                 if (isLoginMode) {
-                    viewModel.login(onSuccess = { onNavigateToHome() })
+                    viewModel.login(
+                        onSuccess = { onNavigateToHome() },
+                        onAdminSuccess = { salleName -> onNavigateToAdmin(salleName) }
+                    )
                 } else {
-                    viewModel.signUp(onSuccess = { onNavigateToHome() }) // Appel de l'inscription !
+                    viewModel.signUp(onSuccess = { onNavigateToHome() })
                 }
             },
             modifier = Modifier

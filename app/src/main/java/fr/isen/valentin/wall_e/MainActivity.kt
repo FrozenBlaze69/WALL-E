@@ -1,5 +1,6 @@
 package fr.isen.valentin.wall_e
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -42,8 +43,13 @@ fun ClimbingAppNavigation() {
         composable("login") {
             LoginScreen(
                 onNavigateToHome = {
-                    // Quand on se connecte, on va au scanner et on empêche le retour en arrière
                     navController.navigate("scanner") {
+                        popUpTo("login") { inclusive = true }
+                    }
+                },
+                onNavigateToAdmin = { salleName ->
+                    val salle = Uri.encode(salleName)
+                    navController.navigate("admin/$salle") {
                         popUpTo("login") { inclusive = true }
                     }
                 }
@@ -53,20 +59,51 @@ fun ClimbingAppNavigation() {
         // 2. PAGE DU SCANNER
         composable("scanner") {
             QrScannerScreen(
-                onQrScanned = { scannedData ->
-                    // Dès que la caméra lit un QR Code, on va sur la page des parcours !
-                    // (Plus tard, on pourra utiliser "scannedData" pour filtrer la bonne salle)
-                    navController.navigate("routes")
+                onQrScanned = { _ ->
+                    val salle = Uri.encode("bloc session")
+                    navController.navigate("routes/$salle")
+                },
+                onProfileClick = {
+                    navController.navigate("profile")
                 }
             )
         }
 
         // 3. PAGE DES VOIES (Routes)
-        composable("routes") {
+        composable("routes/{salleName}") { backStackEntry ->
+            val salleName = backStackEntry.arguments?.getString("salleName") ?: "bloc session"
             RoutesScreen(
+                salleName = salleName,
                 onBackClick = {
-                    // Si on clique sur la flèche retour en haut à gauche, on retourne au scanner
                     navController.popBackStack()
+                },
+                onProfileClick = {
+                    navController.navigate("profile")
+                }
+            )
+        }
+
+        // 4. PAGE PROFIL
+        composable("profile") {
+            ProfileScreen(
+                onBackClick = {
+                    navController.popBackStack()
+                },
+                onLogout = {
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        // 5. PAGE ADMIN
+        composable("admin/{salleName}") { backStackEntry ->
+            val salleName = backStackEntry.arguments?.getString("salleName") ?: ""
+            AdminScreen(
+                salleName = salleName,
+                onProfileClick = {
+                    navController.navigate("profile")
                 }
             )
         }

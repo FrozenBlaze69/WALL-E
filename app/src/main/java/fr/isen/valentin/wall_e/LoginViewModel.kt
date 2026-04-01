@@ -7,6 +7,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+// Résultat de la vérification admin
+data class AdminResult(
+    val isAdmin: Boolean,
+    val salleName: String = ""
+)
+
 class LoginViewModel : ViewModel() {
 
     // --- Services Firebase ---
@@ -23,7 +29,6 @@ class LoginViewModel : ViewModel() {
     private val _confirmPassword = MutableStateFlow("")
     val confirmPassword: StateFlow<String> = _confirmPassword.asStateFlow()
 
-    // NOUVEAU : Un état pour afficher les erreurs ou les messages de statut
     private val _message = MutableStateFlow("")
     val message: StateFlow<String> = _message.asStateFlow()
 
@@ -32,9 +37,56 @@ class LoginViewModel : ViewModel() {
     fun onPasswordChange(newPassword: String) { _password.value = newPassword }
     fun onConfirmPasswordChange(newPassword: String) { _confirmPassword.value = newPassword }
 
+    // --- Vérification admin ---
+    // On liste les salles, puis on cherche l'UID dans {salle}/admins/{uid}
+    private fun checkIfAdmin(uid: String, onResult: (AdminResult) -> Unit) {
+        android.util.Log.d("WALL-E", "checkIfAdmin: uid='$uid'")
+        db.collection("salles")
+            .get()
+            .addOnSuccessListener { sallesResult ->
+                val salles = sallesResult.documents.map { it.id }
+                android.util.Log.d("WALL-E", "Salles trouvées: $salles")
+                if (salles.isEmpty()) {
+                    android.util.Log.d("WALL-E", "Aucune salle trouvée !")
+                    onResult(AdminResult(isAdmin = false))
+                    return@addOnSuccessListener
+                }
+                // Checker chaque salle
+                var checked = 0
+                var found = false
+                for (salle in salles) {
+                    val path = "salles/$salle/admins/$uid"
+                    android.util.Log.d("WALL-E", "Checking path: $path")
+                    db.collection("salles").document(salle)
+                        .collection("admins").document(uid)
+                        .get()
+                        .addOnSuccessListener { doc ->
+                            checked++
+                            android.util.Log.d("WALL-E", "Doc $path exists=${doc.exists()}, data=${doc.data}")
+                            if (doc.exists() && !found) {
+                                found = true
+                                onResult(AdminResult(isAdmin = true, salleName = salle))
+                            } else if (checked == salles.size && !found) {
+                                onResult(AdminResult(isAdmin = false))
+                            }
+                        }
+                        .addOnFailureListener { e ->
+                            checked++
+                            android.util.Log.e("WALL-E", "ERREUR $path: ${e.message}")
+                            if (checked == salles.size && !found) {
+                                onResult(AdminResult(isAdmin = false))
+                            }
+                        }
+                }
+            }
+            .addOnFailureListener {
+                onResult(AdminResult(isAdmin = false))
+            }
+    }
+
     // --- Logique d'authentification ---
 
-    fun login(onSuccess: () -> Unit) {
+    fun login(onSuccess: () -> Unit, onAdminSuccess: (String) -> Unit) {
         val currentEmail = _email.value
         val currentPassword = _password.value
 
@@ -48,10 +100,19 @@ class LoginViewModel : ViewModel() {
         auth.signInWithEmailAndPassword(currentEmail, currentPassword)
             .addOnCompleteListener { task ->
                 if (task.isSuccessful) {
-                    _message.value = "Connexion réussie !"
-                    onSuccess()
+                    _message.value = "Vérification du profil..."
+                    val uid = auth.currentUser?.uid ?: ""
+                    checkIfAdmin(uid) { adminResult ->
+                        if (adminResult.isAdmin) {
+                            _message.value = "Connexion admin réussie !"
+                            onAdminSuccess(adminResult.salleName)
+                        } else {
+                            _message.value = "Connexion réussie !"
+                            onSuccess()
+                        }
+                    }
                 } else {
-                    _message.value = "❌ Erreur : ${task.exception?.message}"
+                    _message.value = "Erreur : ${task.exception?.message}"
                 }
             }
     }

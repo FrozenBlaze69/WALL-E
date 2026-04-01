@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,23 +15,32 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
 fun RoutesScreen(
+    salleName: String,
     viewModel: RoutesViewModel = viewModel(),
-    onBackClick: () -> Unit // Pour la future flèche retour
+    onBackClick: () -> Unit,
+    onProfileClick: () -> Unit
 ) {
-    // On observe notre ViewModel
     val routes by viewModel.routes.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
+
+    // Charger les parcours de cette salle
+    LaunchedEffect(salleName) {
+        viewModel.fetchRoutes(salleName)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(16.dp)
-            .systemBarsPadding() // Empêche l'UI de passer sous les barres système
+            .systemBarsPadding()
     ) {
-        // --- En-tête ---
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // --- En-tête avec retour + profil ---
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Button(
                 onClick = onBackClick,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -39,13 +49,38 @@ fun RoutesScreen(
             }
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-                text = "Voies disponibles",
+                text = salleName,
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
             )
+            // Bouton profil
+            IconButton(onClick = onProfileClick) {
+                val email = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email ?: "?"
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = email.first().uppercaseChar().toString(),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = "Parcours disponibles",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         // --- Gestion de l'affichage ---
         when {
