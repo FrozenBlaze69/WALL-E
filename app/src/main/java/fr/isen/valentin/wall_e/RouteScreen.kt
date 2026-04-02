@@ -18,7 +18,8 @@ fun RoutesScreen(
     salleName: String,
     viewModel: RoutesViewModel = viewModel(),
     onBackClick: () -> Unit,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    onRouteClick: (ClimbingRoute) -> Unit
 ) {
     val routes by viewModel.routes.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -107,8 +108,7 @@ fun RoutesScreen(
                 ) {
                     items(routes) { route ->
                         RouteCard(route = route) {
-                            // TODO: Plus tard, on lancera le Bluetooth ici
-                            println("Clic sur la voie : ${route.nom}")
+                            onRouteClick(route)
                         }
                     }
                 }

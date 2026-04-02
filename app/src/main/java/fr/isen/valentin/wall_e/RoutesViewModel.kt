@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 data class ClimbingRoute(
     val id: String = "",
     val nom: String = "",
-    val difficulte: String = ""
+    val difficulte: String = "",
+    val trame: String = ""  // Trame hex (ex: "0000001403303101303200303382")
 )
 
 class RoutesViewModel : ViewModel() {
@@ -36,8 +37,9 @@ class RoutesViewModel : ViewModel() {
                 val fetchedRoutes = result.documents.mapNotNull { doc ->
                     val nom = doc.getString("nom") ?: "Sans nom"
                     val difficulte = doc.getString("difficulté") ?: "Inconnue"
+                    val trame = doc.getString("trame") ?: ""
 
-                    ClimbingRoute(id = doc.id, nom = nom, difficulte = difficulte)
+                    ClimbingRoute(id = doc.id, nom = nom, difficulte = difficulte, trame = trame)
                 }
 
                 _routes.value = fetchedRoutes
