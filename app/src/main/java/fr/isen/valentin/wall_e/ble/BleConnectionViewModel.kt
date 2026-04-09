@@ -32,6 +32,9 @@ class BleConnectionViewModel(
     private var foundDevice: BluetoothDevice? = null
     private var context: Context? = null
     private var trameToSend: ByteArray? = null
+    private var targetName: String = ""
+    private var retryCount = 0
+    private val MAX_RETRIES = 5
 
     /**
      * Lance le flux complet : scan → connect → envoyer trame
@@ -41,6 +44,9 @@ class BleConnectionViewModel(
     fun startRouteConnection(context: Context, targetName: String, trame: ByteArray, routeName: String) {
         this.context = context
         this.trameToSend = trame
+        this.targetName = targetName
+        this.retryCount = 0
+        this.foundDevice = null
 
         _uiState.value = BleUiState(
             state = BleConnectionState.SCANNING,
@@ -48,8 +54,12 @@ class BleConnectionViewModel(
             routeName = routeName
         )
 
+        scanAndConnect()
+    }
+
+    private fun scanAndConnect() {
+        foundDevice = null
         repo.startScan(targetName) { device, _ ->
-            // Dès qu'on trouve le device, on arrête le scan et on se connecte
             if (foundDevice == null) {
                 foundDevice = device
                 repo.stopScan()
@@ -77,10 +87,24 @@ class BleConnectionViewModel(
                     sendTrame()
                 }
                 is GattEvent.Disconnected -> {
-                    _uiState.value = _uiState.value.copy(
-                        state = BleConnectionState.ERROR,
-                        message = "Connexion perdue"
-                    )
+                    // Si on n'a pas encore envoyé la trame, c'est un échec de connexion → retry
+                    if (_uiState.value.state == BleConnectionState.CONNECTING && retryCount < MAX_RETRIES) {
+                        retryCount++
+                        repo.disconnect()
+                        foundDevice = null
+                        _uiState.value = _uiState.value.copy(
+                            message = "Connexion échouée, nouvelle tentative ($retryCount/$MAX_RETRIES)..."
+                        )
+                        // Attendre un peu puis re-scanner
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            scanAndConnect()
+                        }, 1000)
+                    } else {
+                        _uiState.value = _uiState.value.copy(
+                            state = BleConnectionState.ERROR,
+                            message = "Connexion perdue"
+                        )
+                    }
                 }
                 is GattEvent.Notification -> {
                     handleNotification(event)

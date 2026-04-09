@@ -112,9 +112,29 @@ fun ClimbingAppNavigation() {
                             val cleanTrame = route.trame.replace(" ", "").lowercase()
                             val trameBytes = cleanTrame.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
+                            // Extraire le host_id de la trame pour scanner le bon device
+                            // La trame : [route_id 2B][force 1B][count 1B][hold_id 2B][config 1B]...
+                            // On cherche la prise avec is_host=1 (bit 7 du config byte)
+                            var hostId = "01" // fallback
+                            if (trameBytes.size >= 7) {
+                                val count = trameBytes[3].toInt() and 0xFF
+                                for (i in 0 until count) {
+                                    val offset = 4 + (i * 3)
+                                    if (offset + 2 < trameBytes.size) {
+                                        val config = trameBytes[offset + 2].toInt() and 0xFF
+                                        if (config and 0x80 != 0) {
+                                            // C'est le host
+                                            hostId = String(trameBytes, offset, 2, Charsets.US_ASCII)
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                            val targetName = "WE-$hostId"
+
                             bleViewModel.startRouteConnection(
                                 context = context,
-                                targetName = "WALL-E",
+                                targetName = targetName,
                                 trame = trameBytes,
                                 routeName = route.nom
                             )
