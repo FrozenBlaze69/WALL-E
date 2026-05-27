@@ -1,11 +1,14 @@
 package fr.isen.valentin.wall_e.ble
 
 import android.bluetooth.BluetoothDevice
-import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 enum class BleConnectionState {
     IDLE,
@@ -19,7 +22,10 @@ enum class BleConnectionState {
 data class BleUiState(
     val state: BleConnectionState = BleConnectionState.IDLE,
     val message: String = "",
-    val routeName: String = ""
+    val routeName: String = "",
+    val routeDifficulty: String = "",
+    val timerSeconds: Int = 0,
+    val isTimerRunning: Boolean = false
 )
 
 class BleConnectionViewModel(
@@ -30,19 +36,18 @@ class BleConnectionViewModel(
     val uiState: StateFlow<BleUiState> = _uiState.asStateFlow()
 
     private var foundDevice: BluetoothDevice? = null
-    private var context: Context? = null
     private var trameToSend: ByteArray? = null
     private var targetName: String = ""
     private var retryCount = 0
     private val MAX_RETRIES = 5
+    private var timerJob: Job? = null
 
     /**
      * Lance le flux complet : scan → connect → envoyer trame
      * targetName : nom BLE à scanner (ex: "WALL-E")
      * trame : la trame binaire complète du parcours
      */
-    fun startRouteConnection(context: Context, targetName: String, trame: ByteArray, routeName: String) {
-        this.context = context
+    fun startRouteConnection(targetName: String, trame: ByteArray, routeName: String, routeDifficulty: String) {
         this.trameToSend = trame
         this.targetName = targetName
         this.retryCount = 0
@@ -51,7 +56,8 @@ class BleConnectionViewModel(
         _uiState.value = BleUiState(
             state = BleConnectionState.SCANNING,
             message = "Recherche de la prise host...",
-            routeName = routeName
+            routeName = routeName,
+            routeDifficulty = routeDifficulty
         )
 
         scanAndConnect()
@@ -69,14 +75,12 @@ class BleConnectionViewModel(
     }
 
     private fun connectToDevice(device: BluetoothDevice) {
-        val ctx = context ?: return
-
         _uiState.value = _uiState.value.copy(
             state = BleConnectionState.CONNECTING,
             message = "Connexion à la prise..."
         )
 
-        repo.connect(device, ctx) { event ->
+        repo.connect(device) { event ->
             when (event) {
                 is GattEvent.Connected -> {
                     _uiState.value = _uiState.value.copy(
@@ -87,7 +91,6 @@ class BleConnectionViewModel(
                     sendTrame()
                 }
                 is GattEvent.Disconnected -> {
-                    // Si on n'a pas encore envoyé la trame, c'est un échec de connexion → retry
                     if (_uiState.value.state == BleConnectionState.CONNECTING && retryCount < MAX_RETRIES) {
                         retryCount++
                         repo.disconnect()
@@ -95,7 +98,6 @@ class BleConnectionViewModel(
                         _uiState.value = _uiState.value.copy(
                             message = "Connexion échouée, nouvelle tentative ($retryCount/$MAX_RETRIES)..."
                         )
-                        // Attendre un peu puis re-scanner
                         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                             scanAndConnect()
                         }, 1000)
@@ -104,6 +106,7 @@ class BleConnectionViewModel(
                             state = BleConnectionState.ERROR,
                             message = "Connexion perdue"
                         )
+                        stopTimer()
                     }
                 }
                 is GattEvent.Notification -> {
@@ -122,15 +125,10 @@ class BleConnectionViewModel(
             message = "Envoi du parcours..."
         )
 
-        // Service 2, Characteristic 0 = écriture P2P (comme dans BLEapp)
-        // Étape 1 : envoyer 0x90 (commande début de trame)
         repo.writeToCharacteristic(2, 0, byteArrayOf(0x90.toByte()))
 
-        // Étape 2 : envoyer la trame après un court délai (laisser la STM32 se préparer)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             repo.writeToCharacteristic(2, 0, trame)
-
-            // S'abonner aux notifications (bouton/chrono)
             repo.subscribeToNotification(2, 1)
 
             _uiState.value = _uiState.value.copy(
@@ -144,19 +142,34 @@ class BleConnectionViewModel(
         if (event.value.isNotEmpty()) {
             val value = event.value[0].toInt() and 0xFF
             when (value) {
-                0xAA -> {
-                    _uiState.value = _uiState.value.copy(message = "Chrono démarré !")
-                }
-                0x55 -> {
-                    _uiState.value = _uiState.value.copy(message = "Chrono arrêté !")
-                }
+                0xAA -> startTimer()
+                0x55 -> stopTimer()
             }
         }
+    }
+
+    private fun startTimer() {
+        if (_uiState.value.isTimerRunning) return
+        
+        _uiState.value = _uiState.value.copy(isTimerRunning = true, timerSeconds = 0, message = "Chrono démarré !")
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (true) {
+                delay(1000)
+                _uiState.value = _uiState.value.copy(timerSeconds = _uiState.value.timerSeconds + 1)
+            }
+        }
+    }
+
+    private fun stopTimer() {
+        _uiState.value = _uiState.value.copy(isTimerRunning = false, message = "Chrono arrêté !")
+        timerJob?.cancel()
     }
 
     fun disconnect() {
         repo.stopScan()
         repo.disconnect()
+        stopTimer()
         foundDevice = null
         trameToSend = null
         _uiState.value = BleUiState()
