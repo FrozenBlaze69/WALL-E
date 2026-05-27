@@ -19,7 +19,10 @@ enum class BleConnectionState {
 data class BleUiState(
     val state: BleConnectionState = BleConnectionState.IDLE,
     val message: String = "",
-    val routeName: String = ""
+    val routeName: String = "",
+    val routeDifficulty: String = "",
+    val timerMs: Long = 0L,
+    val isTimerRunning: Boolean = false
 )
 
 class BleConnectionViewModel(
@@ -41,7 +44,7 @@ class BleConnectionViewModel(
      * targetName : nom BLE à scanner (ex: "WALL-E")
      * trame : la trame binaire complète du parcours
      */
-    fun startRouteConnection(context: Context, targetName: String, trame: ByteArray, routeName: String) {
+    fun startRouteConnection(context: Context, targetName: String, trame: ByteArray, routeName: String, routeDifficulty: String = "") {
         this.context = context
         this.trameToSend = trame
         this.targetName = targetName
@@ -51,7 +54,8 @@ class BleConnectionViewModel(
         _uiState.value = BleUiState(
             state = BleConnectionState.SCANNING,
             message = "Recherche de la prise host...",
-            routeName = routeName
+            routeName = routeName,
+            routeDifficulty = routeDifficulty
         )
 
         scanAndConnect()
@@ -143,19 +147,38 @@ class BleConnectionViewModel(
     private fun handleNotification(event: GattEvent.Notification) {
         if (event.value.isNotEmpty()) {
             val value = event.value[0].toInt() and 0xFF
+            android.util.Log.d("WALL-E-BLE", "Notification reçue: opcode=0x${value.toString(16)} size=${event.value.size}")
             when (value) {
                 0xAA -> {
-                    _uiState.value = _uiState.value.copy(message = "Chrono démarré !")
+                    _uiState.value = _uiState.value.copy(
+                        isTimerRunning = true,
+                        message = "Chrono démarré !"
+                    )
                 }
                 0x55 -> {
-                    _uiState.value = _uiState.value.copy(message = "Chrono arrêté !")
+                    if (event.value.size >= 5) {
+                        val ms = ((event.value[1].toLong() and 0xFF) shl 24) or
+                                 ((event.value[2].toLong() and 0xFF) shl 16) or
+                                 ((event.value[3].toLong() and 0xFF) shl 8) or
+                                  (event.value[4].toLong() and 0xFF)
+                        _uiState.value = _uiState.value.copy(
+                            isTimerRunning = false,
+                            timerMs = ms,
+                            message = "Temps : %.2fs".format(ms / 1000.0)
+                        )
+                    }
                 }
             }
         }
     }
 
+    fun resetTimer() {
+        _uiState.value = _uiState.value.copy(timerMs = 0L, message = "En attente du départ")
+    }
+
     fun disconnect() {
         repo.stopScan()
+        repo.writeToCharacteristic(2, 0, byteArrayOf(0x55))
         repo.disconnect()
         foundDevice = null
         trameToSend = null

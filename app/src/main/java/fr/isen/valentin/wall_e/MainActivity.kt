@@ -136,7 +136,8 @@ fun ClimbingAppNavigation() {
                                 context = context,
                                 targetName = targetName,
                                 trame = trameBytes,
-                                routeName = route.nom
+                                routeName = route.nom,
+                                routeDifficulty = route.difficulte
                             )
                             navController.navigate("ble_connect")
                         } catch (e: Exception) {
@@ -166,10 +167,21 @@ fun ClimbingAppNavigation() {
             BleConnectScreen(
                 viewModel = bleViewModel,
                 onDone = {
-                    // Pour l'instant, retour aux routes après envoi
-                    navController.popBackStack()
+                    navController.navigate("route_active") {
+                        popUpTo("ble_connect") { inclusive = true }
+                    }
                 },
                 onCancel = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
+        // 6. PAGE VOIE ACTIVE (chrono)
+        composable("route_active") {
+            RouteActiveScreen(
+                viewModel = bleViewModel,
+                onBackClick = {
                     navController.popBackStack()
                 }
             )
