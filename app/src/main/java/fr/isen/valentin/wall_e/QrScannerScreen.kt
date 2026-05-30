@@ -13,15 +13,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -30,12 +30,24 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
 @Composable
-fun QrScannerScreen(onQrScanned: (String) -> Unit, onProfileClick: () -> Unit) {
+fun QrScannerScreen(
+    onQrScanned: (String) -> Unit,
+    onProfileClick: () -> Unit,
+    errorMessage: String? = null,
+    onRetry: () -> Unit = {}
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
 
     var hasScanned by remember { mutableStateOf(false) }
+
+    // On réinitialise le scan quand on demande un retry
+    LaunchedEffect(errorMessage) {
+        if (errorMessage == null) {
+            hasScanned = false
+        }
+    }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
         if (!isGranted) Toast.makeText(context, "Permission caméra requise", Toast.LENGTH_SHORT).show()
@@ -96,48 +108,80 @@ fun QrScannerScreen(onQrScanned: (String) -> Unit, onProfileClick: () -> Unit) {
                 modifier = Modifier
                     .size(300.dp)
                     .clip(RoundedCornerShape(24.dp))
+                    .background(Color.Black)
             ) {
-                AndroidView(
-                    factory = { ctx ->
-                        val previewView = PreviewView(ctx)
-                        val executor = Executors.newSingleThreadExecutor()
+                if (errorMessage == null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            val previewView = PreviewView(ctx)
+                            val executor = Executors.newSingleThreadExecutor()
 
-                        cameraProviderFuture.addListener({
-                            val cameraProvider = cameraProviderFuture.get()
-                            val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
-                            val scanner = BarcodeScanning.getClient()
+                            cameraProviderFuture.addListener({
+                                val cameraProvider = cameraProviderFuture.get()
+                                val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+                                val scanner = BarcodeScanning.getClient()
 
-                            val imageAnalysis = ImageAnalysis.Builder()
-                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                .build()
+                                val imageAnalysis = ImageAnalysis.Builder()
+                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                    .build()
 
-                            imageAnalysis.setAnalyzer(executor) { imageProxy ->
-                                val mediaImage = imageProxy.image
-                                if (mediaImage != null && !hasScanned) {
-                                    val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-                                    scanner.process(image).addOnSuccessListener { barcodes ->
-                                        val rawValue = barcodes.firstOrNull()?.rawValue
-                                        if (rawValue != null && !hasScanned) {
-                                            hasScanned = true
-                                            onQrScanned(rawValue)
-                                        }
-                                    }.addOnCompleteListener { imageProxy.close() }
-                                } else {
-                                    imageProxy.close()
+                                imageAnalysis.setAnalyzer(executor) { imageProxy ->
+                                    val mediaImage = imageProxy.image
+                                    if (mediaImage != null && !hasScanned) {
+                                        val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                                        scanner.process(image).addOnSuccessListener { barcodes ->
+                                            val rawValue = barcodes.firstOrNull()?.rawValue
+                                            if (rawValue != null && !hasScanned) {
+                                                hasScanned = true
+                                                onQrScanned(rawValue)
+                                            }
+                                        }.addOnCompleteListener { imageProxy.close() }
+                                    } else {
+                                        imageProxy.close()
+                                    }
                                 }
-                            }
 
-                            try {
-                                cameraProvider.unbindAll()
-                                cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageAnalysis)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            }
-                        }, ContextCompat.getMainExecutor(ctx))
-                        previewView
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                                try {
+                                    cameraProvider.unbindAll()
+                                    cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageAnalysis)
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                }
+                            }, ContextCompat.getMainExecutor(ctx))
+                            previewView
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    // Affichage de l'erreur au dessus de la caméra (qui est arrêtée par le if)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "Erreur",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(24.dp))
+                        Button(
+                            onClick = onRetry,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text("Réessayer")
+                        }
+                    }
+                }
             }
         }
     }
